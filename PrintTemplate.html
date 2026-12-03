@@ -1,0 +1,91 @@
+<div id="print-area">
+  <div id="dn-sheets-wrapper" class="space-y-4 print:space-y-0">
+    <template x-for="(copy, idx) in printCopies" :key="idx">
+      <div class="dn-sheet page-break p-3 bg-white text-black font-sans text-[10.5px] leading-tight mx-auto max-w-[210mm]"
+        :class="{
+          'size-letter': (settings.paper_size || '').toLowerCase().includes('letter'),
+          'size-legal': (settings.paper_size || '').toLowerCase().includes('legal'),
+          'size-a5-land': (settings.paper_size || '').toLowerCase().includes('a5')
+        }"
+        :style="'border: 2.5px solid ' + copy.color">
+
+        <div>
+          <div class="flex justify-between items-start mb-1.5">
+            <div>
+              <div class="font-bold text-xs" x-text="settings.company_name || 'PT. WIBOWO LINTAS LOGISTIK'"></div>
+              <div class="font-bold text-[11px]" x-text="settings.warehouse_title || activePrintDoc?.WH_Origin || settings.warehouse_title || 'WH KENARI AUCMA'"></div>
+              <div class="text-[9.5px]" x-text="settings.warehouse_loc || 'Kota Cikarang, Kab. Bekasi, Jawa Barat'"></div>
+              <div class="text-[9.5px]" x-text="settings.warehouse_addr || 'Jl. Kenari, Cicau, Kec. Cikarang Pusat, Kabupaten Bekasi, Jawa Barat 17530'"></div>
+            </div>
+            <div class="w-16 h-16 shrink-0" x-html="wilogLogoSvg('dn-' + idx)"></div>
+          </div>
+
+          <div class="flex items-center justify-between border-y border-black py-1 my-1.5">
+            <div class="w-1/3"></div>
+            <div class="w-1/3 text-center font-bold text-sm underline tracking-wide">DELIVERY NOTE</div>
+            <div class="w-1/3 flex justify-end"><svg :id="'barcode-' + idx"></svg></div>
+          </div>
+
+          <table class="w-full border border-black mb-1.5">
+            <tr><td class="px-1.5 py-0.5 w-32 font-semibold">No. DN</td><td class="px-1.5 py-0.5 font-bold">: <span x-text="activePrintDoc?.No_DN || ''"></span></td></tr>
+            <tr><td class="px-1.5 py-0.5 font-semibold">WAREHOUSE</td><td class="px-1.5 py-0.5">: <span x-text="activePrintDoc?.WH_Origin || settings.warehouse_short || settings.warehouse_title || ''"></span></td></tr>
+          </table>
+
+          <table class="w-full border border-black mb-1.5">
+            <tr><td class="px-1.5 py-0.5 w-32 font-semibold">DATE</td><td class="px-1.5 py-0.5">: <span x-text="activePrintDoc?.Plan_Pickup_Date"></span></td></tr>
+            <tr><td class="px-1.5 py-0.5 font-semibold">Customer</td><td class="px-1.5 py-0.5">: <span x-text="settings.customer_default || 'PT Agrinas Pangan Nusantara (Persero)'"></span></td></tr>
+            <tr><td class="px-1.5 py-0.5 font-semibold">No. DO</td><td class="px-1.5 py-0.5 font-bold">: <span x-text="activePrintDoc?.No_DO"></span></td></tr>
+            <tr><td class="px-1.5 py-0.5 font-semibold">No. Truk</td><td class="px-1.5 py-0.5">: <span x-text="activePrintDoc?.NOPOL"></span></td></tr>
+            <tr><td class="px-1.5 py-0.5 font-semibold">Driver / No HP</td><td class="px-1.5 py-0.5">: <span x-text="(activePrintDoc?.Mover || '') + ' / ' + (activePrintDoc?.NO_Telp || '')"></span></td></tr>
+          </table>
+
+          <div class="border border-black p-1 mb-1.5">
+            <div class="font-semibold">KEPADA :</div>
+            <div class="font-bold" x-text="activePrintDoc?.Nama_Kopdes"></div>
+            <div x-text="activePrintDoc?.['Nik Kopdes']"></div>
+            <div x-text="[activePrintDoc?.Provinsi, activePrintDoc?.['Kota/Kabupaten'], activePrintDoc?.Kecamatan, activePrintDoc?.Desa].filter(Boolean).join(' | ')"></div>
+          </div>
+
+          <table class="w-full border-collapse border border-black mb-1.5">
+            <thead>
+              <tr class="border-b border-black bg-slate-100">
+                <th class="border-r border-black p-1 text-center">NAMA BARANG</th>
+                <th class="p-1 text-center w-32">BANYAKNYA</th>
+              </tr>
+            </thead>
+            <tbody>
+              <template x-for="(item, i) in parseItems(activePrintDoc?.Items_JSON)" :key="i">
+                <tr class="border-b border-black">
+                  <td class="border-r border-black px-1.5 py-0.5 font-semibold" x-text="item.name"></td>
+                  <td class="px-1.5 py-0.5 text-center" x-text="item.qty"></td>
+                </tr>
+              </template>
+              <tr class="font-bold">
+                <td class="border-r border-black px-1.5 py-0.5 text-center">TOTAL</td>
+                <td class="px-1.5 py-0.5 text-center" x-text="totalQty(activePrintDoc?.Items_JSON)"></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="dn-bottom pt-1.5">
+          <div class="border border-black p-1 h-16 mb-1.5"><span class="font-semibold">Note :</span></div>
+
+          <table class="w-full border-collapse border border-black text-center">
+            <tr>
+              <td class="border-r border-black p-1 w-1/4">Disetujui<div class="h-11"></div><div class="underline font-semibold">Kepala Gudang</div><div x-text="activePrintDoc?.Plan_Pickup_Date"></div></td>
+              <td class="border-r border-black p-1 w-1/4">Diperiksa<div class="h-11"></div><div class="underline font-semibold">Security/Checker</div><div x-text="activePrintDoc?.Plan_Pickup_Date"></div></td>
+              <td class="border-r border-black p-1 w-1/4">Dikirimkan<div class="h-11"></div><div class="underline font-semibold">Driver/Expedisi</div><div x-text="activePrintDoc?.Plan_Pickup_Date"></div></td>
+              <td class="p-1 w-1/4">Diterima<div class="h-11"></div><div class="underline font-semibold">Penerima</div><div class="text-left pl-2">Date :</div></td>
+            </tr>
+          </table>
+
+          <div class="flex justify-between items-center mt-1 text-[8.5px] font-semibold">
+            <span>* Tanpa Tanda Tangan dan Cap Basah Perusahaan</span>
+            <span class="px-2 py-0.5 text-white rounded" :style="'background:' + copy.color" x-text="copy.label"></span>
+          </div>
+        </div>
+      </div>
+    </template>
+  </div>
+</div>

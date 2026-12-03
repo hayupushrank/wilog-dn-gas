@@ -1,0 +1,191 @@
+<script>
+function runServer(fn, ...args) {
+  return new Promise((resolve, reject) => {
+    google.script.run.withSuccessHandler(res => res.success ? resolve(res) : reject(new Error(res.error)))
+      .withFailureHandler(err => reject(err))[fn](...args);
+  });
+}
+
+function dnApp() {
+  return {
+    syncing: false, tab: 'create', user: null, loginError: '', loginInput: { username: '', pin: '' },
+    busy: { login: false, print: false, saveOrder: false, saveSettings: false, regions: false },
+    busyPrintRow: null, busyDelRow: null, syncPercent: 0, completedSteps: 0, totalSyncSteps: 1,
+    createDn: [], dnCreated: [], reprintLogs: [], regions: [], settings: {}, users: [], defaultItemsList: [],
+    regionOpts: { provinces: [], cities: [], districts: [], villages: [] },
+    searchCreate: '', filterDoStatus: 'ALL', filterWh: 'ALL', searchCreated: '',
+    pageCreate: 1, perPageCreate: 10, pageCreated: 1, perPageCreated: 10,
+    sortState: { create: { col: 'DEFAULT', asc: false }, created: { col: 'DEFAULT', asc: false } },
+    reprintModal: { open: false, row: null, reason: '' }, previewModal: { open: false },
+    orderModal: { open: false, data: {}, items: [] }, activePrintDoc: null, pendingPrint: null,
+    get isAdmin() { return this.user?.role === 'ADMIN'; },
+    get whOptions() { return Array.from(new Set([...this.createDn.map(r => r.WH_Origin), ...this.dnCreated.map(r => r.WH_Origin)].filter(Boolean))); },
+    get regionProvinces() { return this.regionOpts.provinces; },
+    get regionCities() { return this.regionOpts.cities; },
+    get regionDistricts() { return this.regionOpts.districts; },
+    get regionVillages() { return this.regionOpts.villages; },
+    async loadRegionOptions(prov = '', city = '', dist = '') {
+      this.busy.regions = true;
+      try { const res = await runServer('getRegionsFiltered', prov, city, dist, this.loginInput); this.regionOpts = { provinces: res.provinces || [], cities: res.cities || [], districts: res.districts || [], villages: res.villages || [] }; }
+      finally { this.busy.regions = false; }
+    },
+    async onProvinceChange() { const d = this.orderModal.data; d['Kota/Kabupaten'] = ''; d.Kecamatan = ''; d.Desa = ''; await this.loadRegionOptions(d.Provinsi, '', ''); },
+    async onCityChange() { const d = this.orderModal.data; d.Kecamatan = ''; d.Desa = ''; await this.loadRegionOptions(d.Provinsi, d['Kota/Kabupaten'], ''); },
+    async onDistrictChange() { const d = this.orderModal.data; d.Desa = ''; await this.loadRegionOptions(d.Provinsi, d['Kota/Kabupaten'], d.Kecamatan); },
+    get adminStats() {
+      const whMap = new Map();
+      const ensure = n => { const k = String(n || 'Unassigned').trim() || 'Unassigned'; return whMap.get(k) || whMap.set(k, { name: k, pending: 0, ready: 0, waiting: 0, dnCreated: 0, reprints: 0, units: 0 }).get(k); };
+      let readyCount = 0, waitingCount = 0, totalDnUnits = 0;
+      this.createDn.forEach(r => { const w = ensure(r.WH_Origin); w.pending++; if (r.No_DO && r.No_DO.trim()) { w.ready++; readyCount++; } else { w.waiting++; waitingCount++; } });
+      this.dnCreated.forEach(r => { const w = ensure(r.WH_Origin); const q = this.totalQty(r.Items_JSON); w.dnCreated++; w.units += q; totalDnUnits += q; });
+      this.reprintLogs.forEach(l => { ensure(l.WH_Origin).reprints++; });
+      return { pendingCount: this.createDn.length, readyCount, waitingCount, dnCreatedCount: this.dnCreated.length, reprintCount: this.reprintLogs.length, totalDnUnits, byWarehouse: Array.from(whMap.values()).sort((a, b) => a.name.localeCompare(b.name)) };
+    },
+    get printCopies() { return [{ label: 'Lembar 1 AUCMA', color: this.settings.color_aucma || '#dc2626' }, { label: 'Lembar 2 EXPEDISI / LOGISTIC', color: this.settings.color_logistic || '#2563eb' }, { label: 'Lembar 3 INVENTORY WH', color: this.settings.color_inventory || '#16a34a' }]; },
+    wilogLogoSvg(uid = 'brand') {
+      const p = uid.replace(/[^a-zA-Z0-9_-]/g, '');
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="100%" height="100%"><defs><linearGradient id="${p}-lwMain" x1="15%" y1="15%" x2="85%" y2="95%"><stop offset="0%" stop-color="#00B4F0"/><stop offset="50%" stop-color="#008EC4"/><stop offset="100%" stop-color="#056674"/></linearGradient><linearGradient id="${p}-lwFold" x1="0%" y1="20%" x2="100%" y2="90%"><stop offset="0%" stop-color="#0083B8"/><stop offset="60%" stop-color="#004C7A"/><stop offset="100%" stop-color="#001B3A"/></linearGradient><linearGradient id="${p}-cwLeft" x1="10%" y1="5%" x2="90%" y2="95%"><stop offset="0%" stop-color="#001AFF"/><stop offset="45%" stop-color="#0038FF"/><stop offset="100%" stop-color="#0055FF"/></linearGradient><linearGradient id="${p}-cwRight" x1="15%" y1="10%" x2="95%" y2="95%"><stop offset="0%" stop-color="#002BFF"/><stop offset="55%" stop-color="#004CFF"/><stop offset="100%" stop-color="#0066FF"/></linearGradient><linearGradient id="${p}-rwLeft" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#00A6FF"/><stop offset="60%" stop-color="#0066CC"/><stop offset="100%" stop-color="#004799"/></linearGradient><linearGradient id="${p}-rwRight" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#0073E6"/><stop offset="60%" stop-color="#00449E"/><stop offset="100%" stop-color="#002B6B"/></linearGradient></defs><rect width="600" height="600" fill="#FFFFFF"/><g><path d="M 188,162 C 218,168 232,190 250,242 C 272,306 294,352 345,367 L 284,363 C 232,354 202,315 178,255 L 142,163 Z" fill="url(#${p}-lwFold)"/><path d="M 115,158 C 148,156 178,162 196,178 C 212,218 232,278 256,320 C 266,338 276,352 286,363 C 228,358 188,332 162,272 L 115,158 Z" fill="url(#${p}-lwMain)"/><path d="M 176,125 C 225,122 262,135 278,175 C 296,220 315,280 342,316 C 368,348 405,360 440,373 C 385,372 342,367 315,355 C 282,338 260,300 240,252 L 176,125 Z" fill="url(#${p}-cwRight)"/><path d="M 176,125 L 235,268 C 258,322 288,356 348,368 C 315,366 286,363 284,363 C 254,344 234,308 214,252 L 176,125 Z" fill="url(#${p}-cwLeft)"/><path d="M 320,196 C 345,195 362,202 372,224 L 423,332 C 402,328 386,321 376,306 L 336,222 C 330,208 325,200 320,196 Z" fill="url(#${p}-rwRight)"/><path d="M 320,196 C 328,200 335,210 342,226 L 382,312 C 390,324 405,329 423,332 C 392,328 372,316 358,286 L 320,196 Z" fill="url(#${p}-rwLeft)"/></g><g fill="#0B3B8C"><path d="M 83,421 L 96,421 L 113,465 L 128,425 L 138,425 L 153,465 L 170,421 L 183,421 L 158,482 L 148,482 L 133,443 L 118,482 L 108,482 Z"/><rect x="215" y="421" width="12" height="61"/><path d="M 278,421 L 290,421 L 290,471 L 319,471 L 319,482 L 278,482 Z"/><path fill-rule="evenodd" d="M 380,420 C 398,420 412,433 412,451.5 C 412,470 398,483 380,483 C 362,483 348,470 348,451.5 C 348,433 362,420 380,420 Z M 380,431 C 368.5,431 360,439.5 360,451.5 C 360,463.5 368.5,472 380,472 C 391.5,472 400,463.5 400,451.5 C 400,439.5 391.5,431 380,431 Z"/><path d="M 476,420 C 486,420 494,423.5 500,429 L 492,437.5 C 487.5,433.5 482,431 476,431 C 464,431 455.5,439.5 455.5,451.5 C 455.5,463.5 464,472 476,472 C 485,472 491.5,467.5 493,459 L 476,459 L 476,449 L 504,449 L 504,482 L 494,482 L 494,474.5 C 489,480 482.5,483 474.5,483 C 457,483 443.5,470 443.5,451.5 C 443.5,433 457.5,420 476,420 Z"/></g></svg>`;
+    },
+    applyFavicon() { const link = document.getElementById('wilog-favicon'); if (link) link.href = 'data:image/svg+xml,' + encodeURIComponent(this.wilogLogoSvg('fav').trim()); },
+    persistState() { localStorage.setItem('wilog_session_state', JSON.stringify({ auth: this.loginInput, tab: this.tab, pageCreate: this.pageCreate, perPageCreate: this.perPageCreate, pageCreated: this.pageCreated, perPageCreated: this.perPageCreated, filterDoStatus: this.filterDoStatus })); },
+    setTab(t) { this.tab = t; this.persistState(); },
+    async initApp() {
+      this.applyFavicon();
+      window.addEventListener('afterprint', () => { if (this.activePrintDoc?.No_DN) this.renderBarcodes(this.activePrintDoc.No_DN); });
+      const saved = JSON.parse(localStorage.getItem('wilog_session_state') || 'null');
+      if (saved) {
+        Object.assign(this, { loginInput: saved.auth || { username: '', pin: '' }, tab: saved.tab || 'create', pageCreate: saved.pageCreate || 1, perPageCreate: saved.perPageCreate || 10, pageCreated: saved.pageCreated || 1, perPageCreated: saved.perPageCreated || 10, filterDoStatus: saved.filterDoStatus || 'ALL' });
+        if (this.loginInput.username && this.loginInput.pin) { this.busy.login = true; await this.syncDelta(true, false); this.busy.login = false; if (this.tab === 'dashboard' && !this.isAdmin) this.tab = 'create'; }
+      }
+    },
+    async submitLogin() {
+      const hadSaved = Boolean(localStorage.getItem('wilog_session_state'));
+      this.loginError = ''; this.busy.login = true; await this.syncDelta(true, !hadSaved); this.busy.login = false;
+    },
+    logout() { this.user = null; this.loginInput = { username: '', pin: '' }; localStorage.removeItem('wilog_session_state'); },
+    buildHashMap(rows) { const map = {}; (rows || []).forEach(r => { if (r._row && r._hash) map[String(r._row)] = r._hash; }); return map; },
+    applyRowDelta(targetList, res) {
+      const delSet = new Set((res.deletedRows || []).map(Number));
+      const byRow = new Map(targetList.filter(r => !delSet.has(Number(r._row))).map(r => [Number(r._row), r]));
+      (res.upserts || []).forEach(u => byRow.set(Number(u._row), u));
+      return Array.from(byRow.values());
+    },
+    commitStepChunk(step, res) {
+      if (step === 'CREATE_DN') this.createDn = this.applyRowDelta(this.createDn, res);
+      if (step === 'DN_CREATED') this.dnCreated = this.applyRowDelta(this.dnCreated, res);
+      if (step === 'REPRINT_LOG') this.reprintLogs = this.applyRowDelta(this.reprintLogs, res);
+      if (step === 'SETTINGS') { this.settings = res.settings || {}; this.defaultItemsList = this.parseItems(this.settings.default_items); this.applyPageStyle(); }
+      if (step === 'USERS') this.users = res.users || [];
+    },
+    async syncDelta(includeConfig = false, pickDefaultTab = false) {
+      if (this.syncing) return;
+      this.syncing = true; this.syncPercent = 10; this.completedSteps = 0; this.totalSyncSteps = 1;
+      try {
+        const meta = await runServer('getSyncMeta', this.loginInput, includeConfig);
+        this.user = meta.user;
+        if (pickDefaultTab && this.isAdmin) this.tab = 'dashboard';
+        this.persistState();
+        this.busy.login = false;
+        const init = meta.initial || {};
+        Object.keys(init).forEach(k => this.commitStepChunk(k, init[k]));
+        const chunkSize = meta.chunkSize || 5000;
+        const extraChunks = [];
+        ['CREATE_DN', 'DN_CREATED', 'REPRINT_LOG'].forEach(step => {
+          const total = init[step]?.total || 0;
+          for (let off = 200; off < total; off += chunkSize) {
+            extraChunks.push({ step, offset: off, limit: chunkSize, isLast: off + chunkSize >= total });
+          }
+        });
+        if (!extraChunks.length) { this.syncPercent = 100; return; }
+        this.totalSyncSteps = extraChunks.length;
+        const knownByStep = { CREATE_DN: this.buildHashMap(this.createDn), DN_CREATED: this.buildHashMap(this.dnCreated), REPRINT_LOG: this.buildHashMap(this.reprintLogs) };
+        for (let i = 0; i < extraChunks.length; i++) {
+          const c = extraChunks[i];
+          const res = await runServer('getSyncChunk', c.step, c.offset, c.limit, knownByStep[c.step] || null, c.isLast, this.loginInput);
+          this.commitStepChunk(c.step, res);
+          this.completedSteps += 1;
+          this.syncPercent = Math.min(100, Math.round((this.completedSteps / this.totalSyncSteps) * 100));
+        }
+      } catch (e) { this.loginError = e.message; if (!this.createDn.length && !this.dnCreated.length) this.user = null; }
+      finally { this.busy.login = false; setTimeout(() => { this.syncing = false; }, 200); }
+    },
+    norm(str) { return String(str || '').toLowerCase().replace(/[\s_-]+/g, ''); },
+    pickupStamp(r) { const raw = String(r.Plan_Pickup_Date || r.Date_Pickup || '').trim(); const t = Date.parse(raw.replace(' ', 'T')); return Number.isNaN(t) ? 0 : t; },
+    compareRows(a, b, st) {
+      const noDoA = String(a.No_DO || '').trim(), noDoB = String(b.No_DO || '').trim();
+      if (!noDoA && noDoB) return 1;
+      if (noDoA && !noDoB) return -1;
+      if (!st || st.col === 'DEFAULT') {
+        const dDiff = this.pickupStamp(b) - this.pickupStamp(a);
+        if (dDiff !== 0) return dDiff;
+        const doCmp = noDoA.localeCompare(noDoB, undefined, { numeric: true });
+        return doCmp !== 0 ? doCmp : (this.pickupStamp(b) - this.pickupStamp(a));
+      }
+      return this.compareVals(a[st.col], b[st.col], st.asc);
+    },
+    sortRows(list, st) { return list.slice().sort((a, b) => this.compareRows(a, b, st)); },
+    get filteredCreateDn() {
+      const q = this.norm(this.searchCreate);
+      const filtered = this.createDn.filter(r => {
+        if (this.isAdmin && this.filterWh !== 'ALL' && r.WH_Origin !== this.filterWh) return false;
+        const hasDo = Boolean(r.No_DO && r.No_DO.trim());
+        if (this.filterDoStatus === 'READY' && !hasDo) return false;
+        if (this.filterDoStatus === 'WAITING' && hasDo) return false;
+        if (!q) return true;
+        return [r.Mover, r.NOPOL, r.Partner, r['Nik Kopdes'], r.Nama_Kopdes, r.No_DO, r.WH_Origin, r.Provinsi, r['Kota/Kabupaten'], r.Kecamatan, r.Desa].map(v => this.norm(v)).join('|').includes(q);
+      });
+      return this.sortRows(filtered, this.sortState.create);
+    },
+    get pagedCreateDn() { return this.paginate(this.filteredCreateDn, this.pageCreate, this.perPageCreate); },
+    get filteredDnCreated() {
+      const q = this.norm(this.searchCreated);
+      const filtered = this.dnCreated.filter(r => {
+        if (this.isAdmin && this.filterWh !== 'ALL' && r.WH_Origin !== this.filterWh) return false;
+        if (!q) return true;
+        return [r.No_DN, r.No_DO, r.Mover, r.NOPOL, r.Partner, r.Nama_Kopdes, r.WH_Origin, r.Provinsi, r['Kota/Kabupaten'], r.Kecamatan, r.Desa].map(v => this.norm(v)).join('|').includes(q);
+      });
+      return this.sortRows(filtered, this.sortState.created);
+    },
+    get pagedDnCreated() { return this.paginate(this.filteredDnCreated, this.pageCreated, this.perPageCreated); },
+    moverSubText(r) { return [r.NOPOL, r.NO_Telp ? `Telp: ${r.NO_Telp}` : ''].filter(Boolean).join(' • ') || '-'; },
+    regionSubText(r) { return [r.Kecamatan, r['Kota/Kabupaten'], r.Provinsi].filter(Boolean).join(', ') || '-'; },
+    paginate(list, page, perPage) { const pages = this.totalPages(list.length, perPage), p = Math.min(Math.max(1, page), pages); return list.slice((p - 1) * perPage, p * perPage); },
+    totalPages(total, perPage) { return Math.max(1, Math.ceil(total / (perPage || 10))); },
+    pageNumbers(totalPages, current) { const end = Math.min(totalPages, Math.max(1, current - 2) + 4), arr = []; for (let i = Math.max(1, end - 4); i <= end; i++) arr.push(i); return arr; },
+    paginationSummary(total, page, perPage) { if (!total) return 'Showing 0 of 0 entries'; const p = Math.min(Math.max(1, page), this.totalPages(total, perPage)); return `Showing ${(p - 1) * perPage + 1}–${Math.min(total, p * perPage)} of ${total} entries`; },
+    compareVals(a, b, asc) { return (asc ? 1 : -1) * String(a || '').localeCompare(String(b || ''), undefined, { numeric: true }); },
+    sortBy(table, col) { const st = this.sortState[table]; st.asc = st.col === col ? !st.asc : true; st.col = col; },
+    getPrintCount(noDo) { const found = this.dnCreated.find(d => d.No_DO === noDo); return found ? Number(found.Print_Status || 0) : 0; },
+    handlePrintClick(row) {
+      const count = row.Print_Status ? Number(row.Print_Status) : this.getPrintCount(row.No_DO);
+      if (count >= 1) { this.reprintModal = { open: true, row: row.No_DN ? row : this.dnCreated.find(d => d.No_DO === row.No_DO), reason: '' }; }
+      else { this.openPrintPreview(row, ''); }
+    },
+    async confirmReprint() { const reason = this.reprintModal.reason.trim(); if (!reason) return alert('Please enter a reprint reason.'); const { row } = this.reprintModal; this.reprintModal.open = false; await this.openPrintPreview(row, reason); },
+    async openPrintPreview(row, reason) {
+      this.busy.print = true; this.busyPrintRow = row._row || null;
+      try { const res = await runServer('getPreviewPrintInfo', row, this.loginInput); this.pendingPrint = { row: res.record, reason: reason || '' }; this.activePrintDoc = res.record; this.previewModal.open = true; await this.$nextTick(); this.renderBarcodes(res.record.No_DN); }
+      catch (e) { alert(e.message); } finally { this.busy.print = false; this.busyPrintRow = null; }
+    },
+    renderBarcodes(noDn) { if (!noDn || typeof JsBarcode === 'undefined') return; [0, 1, 2].forEach(i => { const el = document.getElementById(`barcode-${i}`); if (el) JsBarcode(el, noDn, { format: 'CODE128', height: 26, width: 1.15, displayValue: false, margin: 0 }); }); },
+    async triggerBrowserPrint() {
+      if (!this.pendingPrint?.row) return; const { row, reason } = this.pendingPrint; this.busy.print = true;
+      try { const res = await runServer('processPrintAction', { ...row, reason }, this.loginInput); this.activePrintDoc = res.record; this.pendingPrint = { row: res.record, reason: '' }; await this.$nextTick(); this.renderBarcodes(res.record.No_DN); window.print(); await this.syncDelta(true, false); }
+      catch (e) { alert(e.message); } finally { this.busy.print = false; }
+    },
+    closePreview() { this.pendingPrint = null; this.busy.print = false; this.previewModal.open = false; },
+    async openOrderModal(row = null) {
+      const d = row ? { ...row } : { WH_Origin: this.settings.warehouse_title || '', Provinsi: '', 'Kota/Kabupaten': '', Kecamatan: '', Desa: '' };
+      this.orderModal.data = d; this.orderModal.items = this.parseItems(row?.Items_JSON || this.settings.default_items); this.orderModal.open = true;
+      await this.loadRegionOptions(d.Provinsi || '', d['Kota/Kabupaten'] || '', d.Kecamatan || '');
+    },
+    async saveOrder() { this.busy.saveOrder = true; try { this.orderModal.data.Items_JSON = JSON.stringify(this.orderModal.items.filter(i => i.name)); await runServer('saveCreateDnRow', this.orderModal.data, this.loginInput); this.orderModal.open = false; await this.syncDelta(true, false); } catch (e) { alert(e.message); } finally { this.busy.saveOrder = false; } },
+    async deleteRecord(sheet, rowIdx) { if (!confirm('Delete this record?')) return; const key = `${sheet}-${rowIdx}`; this.busyDelRow = key; try { await runServer('deleteRowBySheet', sheet, rowIdx, this.loginInput); await this.syncDelta(true, false); } catch (e) { alert(e.message); } finally { this.busyDelRow = null; } },
+    async saveAllSettings() { this.busy.saveSettings = true; try { this.settings.default_items = JSON.stringify(this.defaultItemsList.filter(i => i.name)); await runServer('saveSettingsAndUsers', this.settings, this.users, this.loginInput); this.applyPageStyle(); alert('Settings saved.'); } catch (e) { alert(e.message); } finally { this.busy.saveSettings = false; } },
+    applyPageStyle() { document.getElementById('dynamic-page-style').innerHTML = `@page { size: ${this.settings.paper_size || 'A4 portrait'}; margin: 6mm; }`; },
+    parseItems(json) { try { return JSON.parse(json || '[]'); } catch { return []; } },
+    totalQty(json) { return this.parseItems(json).reduce((s, i) => s + Number(i.qty || 0), 0); },
+    formatItemsSummary(json) { return this.parseItems(json).map(i => `${i.name} (${i.qty})`).join(', '); }
+  };
+}
+</script>

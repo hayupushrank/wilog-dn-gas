@@ -1,0 +1,132 @@
+<div class="space-y-4">
+  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+    <div class="relative w-full sm:max-w-sm">
+      <input type="text" x-model="searchCreated" @input="pageCreated = 1" placeholder="Search No DN, No DO, Mover, NOPOL, Kopdes..." class="w-full pl-3 pr-8 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none">
+      <button x-show="searchCreated" @click="searchCreated=''; pageCreated=1" class="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600 text-xs">✕</button>
+    </div>
+
+    <div class="flex items-center justify-end gap-3 text-xs">
+      <span class="text-slate-500 hidden md:inline">Blank No DO Last • Default: Newest Date → No DO</span>
+      <label class="flex items-center gap-1.5 text-slate-600 font-medium">
+        <span>Rows:</span>
+        <select x-model.number="perPageCreated" @change="pageCreated = 1" class="border border-slate-300 rounded-lg px-2.5 py-2 text-sm bg-white">
+          <option :value="10">10</option><option :value="25">25</option><option :value="50">50</option><option :value="100">100</option>
+        </select>
+      </label>
+    </div>
+  </div>
+
+  <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+    <div class="overflow-x-auto overflow-y-auto max-h-[65vh]">
+      <table class="w-max min-w-full text-left border-collapse text-xs">
+        <thead class="bg-slate-100 text-slate-700 uppercase font-semibold border-b sticky top-0 z-20">
+          <tr>
+            <th class="p-3 text-center whitespace-nowrap sticky left-0 z-30 bg-slate-100 border-r border-slate-200">Action</th>
+            <th class="p-3 cursor-pointer whitespace-nowrap" @click="sortBy('created', 'Date_Pickup')">Date Pickup</th>
+            <th class="p-3 cursor-pointer whitespace-nowrap" @click="sortBy('created', 'No_DN')">No DN</th>
+            <th class="p-3 cursor-pointer whitespace-nowrap" @click="sortBy('created', 'No_DO')">No DO</th>
+            <th class="p-3 cursor-pointer whitespace-nowrap" @click="sortBy('created', 'WH_Origin')">WH Origin</th>
+            <th class="p-3 cursor-pointer whitespace-nowrap" @click="sortBy('created', 'Nama_Kopdes')">Kopdes / NIK</th>
+            <th class="p-3 cursor-pointer whitespace-nowrap" @click="sortBy('created', 'Mover')">Mover / NOPOL</th>
+            <th class="p-3 cursor-pointer whitespace-nowrap" @click="sortBy('created', 'Desa')">Region</th>
+            <th class="p-3 cursor-pointer whitespace-nowrap" @click="sortBy('created', 'User')">Printed By</th>
+            <th class="p-3 text-center whitespace-nowrap">Print Status</th>
+            <th class="p-3 whitespace-nowrap">Items</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-100">
+          <template x-for="row in pagedDnCreated" :key="row.No_DN">
+            <tr class="hover:bg-slate-50 group">
+              <td class="p-2.5 text-center whitespace-nowrap sticky left-0 z-10 bg-white group-hover:bg-slate-50 border-r border-slate-100">
+                <div class="inline-flex items-center gap-1.5">
+                  <div class="relative group/btn inline-flex">
+                    <button type="button" @click="handlePrintClick(row)" aria-label="Reprint" class="p-1.5 rounded-lg border border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-600 hover:text-white hover:border-amber-600 transition">
+                      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6v-8z"/></svg>
+                    </button>
+                    <span class="pointer-events-none opacity-0 group-hover/btn:opacity-100 transition-opacity absolute left-1/2 -translate-x-1/2 -top-8 px-2 py-1 rounded bg-slate-900 text-white text-[10px] font-semibold whitespace-nowrap shadow-md z-40">Reprint</span>
+                  </div>
+                  <template x-if="isAdmin">
+                    <div class="relative group/btn inline-flex">
+                      <button type="button" @click="deleteRecord('DN CREATED', row._row)" :disabled="busyDelRow === 'DN CREATED-' + row._row" aria-label="Delete" class="p-1.5 rounded-lg border border-red-200 bg-red-50 text-red-600 hover:bg-red-600 hover:text-white hover:border-red-600 transition disabled:opacity-50">
+                        <span x-show="busyDelRow === 'DN CREATED-' + row._row" class="btn-spinner"></span>
+                        <svg x-show="busyDelRow !== 'DN CREATED-' + row._row" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                      </button>
+                      <span class="pointer-events-none opacity-0 group-hover/btn:opacity-100 transition-opacity absolute left-1/2 -translate-x-1/2 -top-8 px-2 py-1 rounded bg-slate-900 text-white text-[10px] font-semibold whitespace-nowrap shadow-md z-40">Delete</span>
+                    </div>
+                  </template>
+                </div>
+              </td>
+              <td class="p-3 whitespace-nowrap" x-text="row.Date_Pickup"></td>
+              <td class="p-3 font-mono font-bold text-indigo-900 whitespace-nowrap" x-text="row.No_DN"></td>
+              <td class="p-3 font-mono whitespace-nowrap" x-text="row.No_DO"></td>
+              <td class="p-3 whitespace-nowrap" x-text="row.WH_Origin"></td>
+              <td class="p-3 whitespace-nowrap">
+                <div class="font-bold text-slate-900" x-text="row.Nama_Kopdes || '-'"></div>
+                <div class="text-[11px] font-normal text-slate-400 font-mono" x-text="row['Nik Kopdes'] || '-'"></div>
+              </td>
+              <td class="p-3 whitespace-nowrap">
+                <div class="font-bold text-slate-900" x-text="row.Mover || '-'"></div>
+                <div class="text-[11px] font-normal text-slate-400" x-text="moverSubText(row)"></div>
+              </td>
+              <td class="p-3 whitespace-nowrap">
+                <div class="font-bold text-slate-900" x-text="row.Desa || '-'"></div>
+                <div class="text-[11px] font-normal text-slate-400" x-text="regionSubText(row)"></div>
+              </td>
+              <td class="p-3 whitespace-nowrap" x-text="row.User"></td>
+              <td class="p-3 text-center whitespace-nowrap">
+                <span class="px-2 py-0.5 rounded-full font-bold text-[11px]" :class="Number(row.Print_Status) > 1 ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'" x-text="Number(row.Print_Status) > 1 ? 'Printed (' + row.Print_Status + 'x)' : 'Printed (1x)'"></span>
+              </td>
+              <td class="p-3 whitespace-nowrap text-[11px]" x-text="formatItemsSummary(row.Items_JSON)"></td>
+            </tr>
+          </template>
+          <tr x-show="pagedDnCreated.length === 0"><td colspan="11" class="p-6 text-center text-slate-400">No printed delivery notes found.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="flex flex-col sm:flex-row items-center justify-between gap-2 px-4 py-3 bg-slate-50 border-t text-xs text-slate-600">
+      <div x-text="paginationSummary(filteredDnCreated.length, pageCreated, perPageCreated)"></div>
+      <div class="flex items-center gap-1">
+        <button @click="pageCreated = 1" :disabled="pageCreated <= 1" class="px-2.5 py-1 border rounded bg-white disabled:opacity-40">First</button>
+        <button @click="pageCreated--" :disabled="pageCreated <= 1" class="px-2.5 py-1 border rounded bg-white disabled:opacity-40">Prev</button>
+        <template x-for="p in pageNumbers(totalPages(filteredDnCreated.length, perPageCreated), pageCreated)" :key="p"><button @click="pageCreated = p" :class="p === pageCreated ? 'bg-indigo-600 text-white border-indigo-600 font-bold' : 'bg-white text-slate-700'" class="px-2.5 py-1 border rounded" x-text="p"></button></template>
+        <button @click="pageCreated++" :disabled="pageCreated >= totalPages(filteredDnCreated.length, perPageCreated)" class="px-2.5 py-1 border rounded bg-white disabled:opacity-40">Next</button>
+        <button @click="pageCreated = totalPages(filteredDnCreated.length, perPageCreated)" :disabled="pageCreated >= totalPages(filteredDnCreated.length, perPageCreated)" class="px-2.5 py-1 border rounded bg-white disabled:opacity-40">Last</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Reprint Audit Log Table -->
+  <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 space-y-2">
+    <h3 class="font-bold text-sm text-slate-800">Reprint Audit Log</h3>
+    <div class="overflow-x-auto overflow-y-auto max-h-72">
+      <table class="w-max min-w-full text-left text-xs border-collapse">
+        <thead class="bg-slate-50 border-b text-slate-600 sticky top-0 z-10">
+          <tr>
+            <th class="p-2.5 whitespace-nowrap">Timestamp</th>
+            <th class="p-2.5 whitespace-nowrap">WH Origin</th>
+            <th class="p-2.5 whitespace-nowrap">No DN</th>
+            <th class="p-2.5 whitespace-nowrap">No DO</th>
+            <th class="p-2.5 whitespace-nowrap">User</th>
+            <th class="p-2.5 whitespace-nowrap">Reprint #</th>
+            <th class="p-2.5 whitespace-nowrap">Reason</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y">
+          <template x-for="(log, i) in reprintLogs" :key="i">
+            <tr class="hover:bg-slate-50">
+              <td class="p-2.5 whitespace-nowrap" x-text="log.Timestamp"></td>
+              <td class="p-2.5 whitespace-nowrap" x-text="log.WH_Origin"></td>
+              <td class="p-2.5 font-mono whitespace-nowrap" x-text="log.No_DN"></td>
+              <td class="p-2.5 font-mono whitespace-nowrap" x-text="log.No_DO"></td>
+              <td class="p-2.5 whitespace-nowrap" x-text="log.User"></td>
+              <td class="p-2.5 whitespace-nowrap" x-text="log.Reprint_Count"></td>
+              <td class="p-2.5 text-amber-900 font-medium whitespace-nowrap" x-text="log.Reason"></td>
+            </tr>
+          </template>
+          <tr x-show="reprintLogs.length === 0"><td colspan="7" class="p-4 text-center text-slate-400">No reprint logs recorded yet.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>

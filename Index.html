@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>WILOG - AUCMA DN Portal</title>
+  <link id="wilog-favicon" rel="icon" type="image/svg+xml" href="">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+  <style id="dynamic-page-style">@page { size: A4 portrait; margin: 6mm; }</style>
+  <style>
+    [x-cloak] { display: none !important; }
+    .dn-sheet { box-sizing: border-box; display: flex; flex-direction: column; height: 270mm; overflow: hidden; }
+    .dn-sheet.size-letter { height: 254mm; }
+    .dn-sheet.size-legal { height: 330mm; }
+    .dn-sheet.size-a5-land { height: 128mm; }
+    .dn-bottom { margin-top: auto; }
+    @keyframes spinSlow { to { transform: rotate(360deg); } }
+    .sync-spinner { animation: spinSlow 0.85s linear infinite; }
+    .btn-spinner { display: inline-block; width: 13px; height: 13px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 9999px; animation: spinSlow 0.75s linear infinite; vertical-align: -2px; }
+    @media print {
+      * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+      body * { visibility: hidden; }
+      #print-area, #print-area * { visibility: visible; }
+      #print-area { position: absolute; left: 0; top: 0; width: 100%; }
+      .page-break { page-break-after: always; break-after: page; }
+      .page-break:last-child { page-break-after: auto; break-after: auto; }
+    }
+  </style>
+</head>
+<body class="bg-[#f4f6fb] text-slate-800 font-sans antialiased" x-data="dnApp()" x-init="initApp()">
+
+  <!-- Login Page -->
+  <div x-show="!user" x-cloak class="min-h-screen flex items-center justify-center bg-[#eef2f9] p-4">
+    <div class="bg-white rounded-3xl shadow-xl border border-slate-200/80 max-w-sm w-full p-6 space-y-4">
+      <div class="flex items-center gap-3">
+        <div class="w-12 h-12 rounded-2xl overflow-hidden border border-slate-200 shrink-0" x-html="wilogLogoSvg('login')"></div>
+        <div>
+          <h2 class="text-lg font-bold text-slate-900">WILOG Portal</h2>
+          <p class="text-xs text-slate-500">Multi-WH Delivery Note System</p>
+        </div>
+      </div>
+      <div class="space-y-2.5">
+        <input type="text" x-model="loginInput.username" placeholder="Username" :disabled="busy.login" class="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 outline-none">
+        <input type="password" x-model="loginInput.pin" placeholder="PIN" :disabled="busy.login" @keyup.enter="submitLogin()" class="w-full border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 outline-none">
+      </div>
+      <p x-show="loginError" x-text="loginError" class="text-xs text-red-600"></p>
+      <button type="button" @click="submitLogin()" :disabled="busy.login" class="w-full bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-semibold py-2.5 rounded-xl text-sm flex items-center justify-center gap-2 shadow-sm">
+        <span x-show="busy.login" class="btn-spinner"></span>
+        <span x-text="busy.login ? 'Signing in...' : 'Sign In'"></span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Authenticated Shell -->
+  <div x-show="user" x-cloak class="min-h-screen flex flex-col pt-24 pb-24 md:pb-10">
+    <!-- Floating Desktop & Top Navbar -->
+    <header class="fixed top-3 inset-x-3 sm:inset-x-6 z-30">
+      <div class="max-w-7xl mx-auto bg-white/90 backdrop-blur-xl border border-slate-200/90 shadow-lg shadow-slate-900/5 rounded-2xl sm:rounded-full px-4 h-14 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-full overflow-hidden border border-slate-200 shrink-0" x-html="wilogLogoSvg('nav')"></div>
+          <div class="leading-tight">
+            <h1 class="font-bold text-slate-900 text-xs sm:text-sm">WILOG - AUCMA</h1>
+            <p class="text-[10px] text-slate-500" x-text="isAdmin ? 'All WH' : ('WH: ' + (user?.whOrigin || '-'))"></p>
+          </div>
+        </div>
+
+        <!-- Floating Pill Nav Links -->
+        <nav class="hidden md:flex items-center gap-1 bg-slate-100/90 p-1 rounded-full">
+          <button type="button" x-show="isAdmin" @click="setTab('dashboard')" :class="tab==='dashboard' ? 'bg-indigo-600 text-white shadow-sm font-semibold' : 'text-slate-600 hover:text-slate-900'" class="px-3.5 py-1 rounded-full text-xs transition">Dashboard</button>
+          <button type="button" @click="setTab('create')" :class="tab==='create' ? 'bg-indigo-600 text-white shadow-sm font-semibold' : 'text-slate-600 hover:text-slate-900'" class="px-3.5 py-1 rounded-full text-xs transition">Create DN</button>
+          <button type="button" @click="setTab('created')" :class="tab==='created' ? 'bg-indigo-600 text-white shadow-sm font-semibold' : 'text-slate-600 hover:text-slate-900'" class="px-3.5 py-1 rounded-full text-xs transition">DN Created</button>
+          <button type="button" @click="setTab('settings')" :class="tab==='settings' ? 'bg-indigo-600 text-white shadow-sm font-semibold' : 'text-slate-600 hover:text-slate-900'" class="px-3.5 py-1 rounded-full text-xs transition">Settings</button>
+        </nav>
+
+        <div class="flex items-center gap-2">
+          <div x-show="syncing" class="flex items-center gap-1.5 bg-emerald-50 border border-emerald-200 text-emerald-700 px-2.5 py-1 rounded-full text-[11px] font-semibold">
+            <span class="w-3 h-3 rounded-full border-2 border-emerald-200 border-t-emerald-600 sync-spinner"></span>
+            <span x-text="syncPercent + '%'"></span>
+          </div>
+          <button type="button" @click="syncDelta(false)" :disabled="syncing" class="hidden sm:inline-flex items-center gap-1.5 text-xs px-3 py-1 rounded-full border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-60 text-slate-700 font-medium">
+            <span x-show="syncing" class="btn-spinner"></span>
+            <span x-text="syncing ? 'Syncing' : 'Sync'"></span>
+          </button>
+          <div class="text-right hidden lg:block leading-tight">
+            <div class="text-xs font-semibold text-slate-800" x-text="user?.name"></div>
+            <span class="text-[10px] font-bold text-indigo-600" x-text="user?.role"></span>
+          </div>
+          <button type="button" @click="logout()" class="text-xs text-slate-500 hover:text-red-600 font-medium px-2.5 py-1 rounded-full hover:bg-red-50 transition">Logout</button>
+        </div>
+      </div>
+      <div x-show="syncing" class="max-w-6xl mx-auto mt-1 h-1 bg-white/70 rounded-full overflow-hidden">
+        <div class="h-full bg-emerald-500 transition-all duration-200" :style="'width:' + syncPercent + '%'"></div>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="max-w-7xl w-full mx-auto px-3 sm:px-6 py-3 flex-1">
+      <div x-show="tab==='dashboard' && isAdmin"><?!= include('AdminDashboardView'); ?></div>
+      <div x-show="tab==='create'"><?!= include('CreateDnView'); ?></div>
+      <div x-show="tab==='created'"><?!= include('DnHistoryView'); ?></div>
+      <div x-show="tab==='settings'"><?!= include('SettingsView'); ?></div>
+    </main>
+
+    <!-- Floating Mobile Navigation Dock -->
+    <div class="md:hidden fixed bottom-3.5 inset-x-3.5 z-40">
+      <div class="bg-slate-900/95 backdrop-blur-md text-white rounded-2xl shadow-2xl border border-white/10 px-2 py-1.5 flex items-center justify-around">
+        <button type="button" x-show="isAdmin" @click="setTab('dashboard')" :class="tab==='dashboard' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-300 hover:text-white'" class="flex flex-col items-center justify-center px-3 py-1.5 rounded-xl text-[10px] font-semibold transition flex-1">
+          <span>Home</span>
+        </button>
+        <button type="button" @click="setTab('create')" :class="tab==='create' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-300 hover:text-white'" class="flex flex-col items-center justify-center px-3 py-1.5 rounded-xl text-[10px] font-semibold transition flex-1">
+          <span>Create</span>
+        </button>
+        <button type="button" @click="setTab('created')" :class="tab==='created' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-300 hover:text-white'" class="flex flex-col items-center justify-center px-3 py-1.5 rounded-xl text-[10px] font-semibold transition flex-1">
+          <span>DN List</span>
+        </button>
+        <button type="button" @click="syncDelta(false)" :disabled="syncing" class="flex flex-col items-center justify-center px-3 py-1.5 rounded-xl text-[10px] font-semibold text-emerald-400 hover:text-emerald-300 transition flex-1">
+          <span x-text="syncing ? (syncPercent + '%') : 'Sync'"></span>
+        </button>
+        <button type="button" @click="setTab('settings')" :class="tab==='settings' ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-300 hover:text-white'" class="flex flex-col items-center justify-center px-3 py-1.5 rounded-xl text-[10px] font-semibold transition flex-1">
+          <span>Config</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Admin CRUD Modal with Dependent Region Dropdowns -->
+  <div x-show="orderModal.open" x-cloak @keydown.escape.window="if (!busy.saveOrder) orderModal.open = false" class="fixed inset-0 bg-slate-900/60 flex items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-2xl max-w-2xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto shadow-xl">
+      <h3 class="font-bold text-lg" x-text="orderModal.data._row ? 'Edit Order' : 'New Delivery Order'"></h3>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+        <input x-model="orderModal.data.WH_Origin" placeholder="WH Origin (e.g. WH KENARI AUCMA)" class="border p-2 rounded-lg">
+        <input x-model="orderModal.data.Nama_Kopdes" placeholder="Nama Kopdes" class="border p-2 rounded-lg">
+        <input x-model="orderModal.data['Nik Kopdes']" placeholder="NIK Kopdes" class="border p-2 rounded-lg">
+        <input x-model="orderModal.data.No_DO" placeholder="No DO (Leave blank for Waiting DO)" class="border p-2 rounded-lg">
+        <input type="date" x-model="orderModal.data.Plan_Pickup_Date" class="border p-2 rounded-lg">
+        <input x-model="orderModal.data.PLANER" placeholder="Planer" class="border p-2 rounded-lg">
+        <input x-model="orderModal.data.Partner" placeholder="Partner" class="border p-2 rounded-lg">
+        <input x-model="orderModal.data.Mover" placeholder="Driver / Mover" class="border p-2 rounded-lg">
+        <input x-model="orderModal.data.NO_Telp" placeholder="No Telp" class="border p-2 rounded-lg">
+        <input x-model="orderModal.data.NOPOL" placeholder="NOPOL" class="border p-2 rounded-lg">
+
+        <!-- Cascading Province -> City/Kabupaten -> District/Kecamatan -> Village/Desa -->
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-600 mb-1">Provinsi</label>
+          <select x-model="orderModal.data.Provinsi" @change="onProvinceChange()" class="w-full border p-2 rounded-lg bg-white">
+            <option value="">-- Pilih Provinsi --</option>
+            <template x-for="prov in regionProvinces" :key="prov"><option :value="prov" x-text="prov"></option></template>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-600 mb-1">Kota / Kabupaten</label>
+          <select x-model="orderModal.data['Kota/Kabupaten']" @change="onCityChange()" :disabled="!orderModal.data.Provinsi" class="w-full border p-2 rounded-lg bg-white disabled:bg-slate-100">
+            <option value="">-- Pilih Kota/Kabupaten --</option>
+            <template x-for="city in regionCities" :key="city"><option :value="city" x-text="city"></option></template>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-600 mb-1">Kecamatan</label>
+          <select x-model="orderModal.data.Kecamatan" @change="onDistrictChange()" :disabled="!orderModal.data['Kota/Kabupaten']" class="w-full border p-2 rounded-lg bg-white disabled:bg-slate-100">
+            <option value="">-- Pilih Kecamatan --</option>
+            <template x-for="dist in regionDistricts" :key="dist"><option :value="dist" x-text="dist"></option></template>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-600 mb-1">Desa / Kelurahan</label>
+          <select x-model="orderModal.data.Desa" :disabled="!orderModal.data.Kecamatan" class="w-full border p-2 rounded-lg bg-white disabled:bg-slate-100">
+            <option value="">-- Pilih Desa/Kelurahan --</option>
+            <template x-for="vill in regionVillages" :key="vill"><option :value="vill" x-text="vill"></option></template>
+          </select>
+        </div>
+      </div>
+
+      <div class="border-t pt-3 space-y-2">
+        <div class="flex justify-between items-center"><span class="text-xs font-bold">Items & Quantities</span><button type="button" @click="orderModal.items.push({name:'', qty:1})" class="text-xs text-indigo-700 font-semibold">+ Add Item</button></div>
+        <template x-for="(it, idx) in orderModal.items" :key="idx">
+          <div class="flex gap-2"><input x-model="it.name" placeholder="Nama Barang" class="border p-1.5 rounded text-xs flex-1"><input type="number" x-model.number="it.qty" class="border p-1.5 rounded text-xs w-20"><button type="button" @click="orderModal.items.splice(idx,1)" class="text-red-600 text-xs px-2">✕</button></div>
+        </template>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" @click="orderModal.open=false" :disabled="busy.saveOrder" class="px-4 py-2 text-xs text-slate-600 disabled:opacity-50">Cancel</button>
+        <button type="button" @click="saveOrder()" :disabled="busy.saveOrder" class="px-4 py-2 text-xs bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded-lg font-semibold inline-flex items-center gap-2">
+          <span x-show="busy.saveOrder" class="btn-spinner"></span>
+          <span x-text="busy.saveOrder ? 'Saving...' : 'Save Order'"></span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Reprint Reason Modal -->
+  <div x-show="reprintModal.open" x-cloak @keydown.escape.window="reprintModal.open = false" class="fixed inset-0 bg-slate-900/60 flex items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl border border-slate-200/80">
+      <h3 class="font-bold text-lg text-slate-900">Reprint Delivery Note</h3>
+      <p class="text-xs text-slate-600">DN <span class="font-mono font-bold" x-text="reprintModal.row?.No_DN"></span> has already been printed (<span x-text="reprintModal.row?.Print_Status"></span>x). Enter reason:</p>
+      <textarea x-model="reprintModal.reason" rows="3" placeholder="e.g., Paper jam, damaged copy, driver lost sheet..." class="w-full border border-slate-200 rounded-xl p-2.5 text-sm"></textarea>
+      <div class="flex justify-end gap-2">
+        <button type="button" @click="reprintModal.open=false" :disabled="busy.print" class="px-4 py-2 text-sm text-slate-600 disabled:opacity-50">Cancel</button>
+        <button type="button" @click="confirmReprint()" :disabled="busy.print" class="px-4 py-2 text-sm bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white font-semibold rounded-xl inline-flex items-center gap-2">
+          <span x-show="busy.print" class="btn-spinner"></span>
+          <span x-text="busy.print ? 'Loading...' : 'Confirm & Preview'"></span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Print Preview Modal -->
+  <div x-show="previewModal.open" x-cloak @keydown.escape.window="closePreview()" class="fixed inset-0 bg-slate-900/75 flex flex-col z-50 p-2 sm:p-6">
+    <div class="bg-white rounded-2xl max-w-5xl w-full mx-auto flex flex-col flex-1 overflow-hidden shadow-2xl">
+      <div class="px-5 py-3.5 border-b flex items-center justify-between bg-slate-50">
+        <div>
+          <h3 class="font-bold text-slate-900 text-sm sm:text-base">Delivery Note Preview (3 Copies)</h3>
+          <p class="text-xs text-slate-500 font-mono" x-text="activePrintDoc?.No_DN"></p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="button" @click="closePreview()" class="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-200/80 hover:bg-slate-300 rounded-xl">Close</button>
+          <button type="button" @click="triggerBrowserPrint()" :disabled="busy.print" class="px-4 py-2 text-xs font-bold bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white rounded-xl inline-flex items-center gap-1.5">
+            <span x-show="busy.print" class="btn-spinner"></span>
+            <span x-text="busy.print ? 'Recording...' : 'Print Now'"></span>
+          </button>
+        </div>
+      </div>
+      <div id="preview-container" class="flex-1 overflow-y-auto bg-slate-200/80 p-3 sm:p-6 space-y-6">
+        <?!= include('PrintTemplate'); ?>
+      </div>
+    </div>
+  </div>
+
+  <?!= include('AppScript'); ?>
+</body>
+</html>

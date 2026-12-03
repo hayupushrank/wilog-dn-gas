@@ -1,0 +1,55 @@
+<div class="max-w-6xl mx-auto space-y-6">
+  <div class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
+    <div class="flex justify-between items-center border-b pb-3">
+      <h2 class="font-bold text-base text-slate-900">Print & Border Color Settings</h2>
+      <span x-show="!isAdmin" class="text-xs text-amber-700 bg-amber-50 px-2.5 py-1 rounded">Read-Only Mode</span>
+    </div>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+      <div><label class="block font-semibold mb-1">Default Paper Size</label><select x-model="settings.paper_size" :disabled="!isAdmin" @change="applyPageStyle()" class="w-full border rounded-lg p-2 bg-white"><option value="A4 portrait">A4 (Default)</option><option value="letter portrait">Letter</option><option value="legal portrait">Legal</option><option value="A5 landscape">A5 Landscape</option></select></div>
+      <div><label class="block font-semibold mb-1">Warehouse Short Name</label><input x-model="settings.warehouse_short" :disabled="!isAdmin" class="w-full border rounded-lg p-2"></div>
+      <div><label class="block font-semibold mb-1">Lembar 1: AUCMA Border Color</label><div class="flex gap-2"><input type="color" x-model="settings.color_aucma" :disabled="!isAdmin" class="h-9 w-12 rounded"><input x-model="settings.color_aucma" :disabled="!isAdmin" class="border rounded-lg p-2 flex-1 font-mono"></div></div>
+      <div><label class="block font-semibold mb-1">Lembar 2: LOGISTIC Border Color</label><div class="flex gap-2"><input type="color" x-model="settings.color_logistic" :disabled="!isAdmin" class="h-9 w-12 rounded"><input x-model="settings.color_logistic" :disabled="!isAdmin" class="border rounded-lg p-2 flex-1 font-mono"></div></div>
+      <div><label class="block font-semibold mb-1">Lembar 3: INVENTORY Border Color</label><div class="flex gap-2"><input type="color" x-model="settings.color_inventory" :disabled="!isAdmin" class="h-9 w-12 rounded"><input x-model="settings.color_inventory" :disabled="!isAdmin" class="border rounded-lg p-2 flex-1 font-mono"></div></div>
+    </div>
+    <div class="border-t pt-4 space-y-2">
+      <div class="flex justify-between items-center"><span class="text-xs font-bold">Default Warehouse Items & Qty</span><button x-show="isAdmin" @click="defaultItemsList.push({name:'', qty:1})" class="text-xs text-blue-700 font-semibold">+ Add Default Item</button></div>
+      <template x-for="(item, idx) in defaultItemsList" :key="idx">
+        <div class="flex gap-2"><input x-model="item.name" :disabled="!isAdmin" class="border p-2 rounded text-xs flex-1"><input type="number" x-model.number="item.qty" :disabled="!isAdmin" class="border p-2 rounded text-xs w-24"><button x-show="isAdmin" @click="defaultItemsList.splice(idx,1)" class="text-red-600 px-2 text-xs">✕</button></div>
+      </template>
+    </div>
+  </div>
+
+  <div x-show="isAdmin" class="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-3">
+    <div class="flex justify-between items-center">
+      <h3 class="font-bold text-base text-slate-900">User Access & Warehouse Assignment (RBAC)</h3>
+      <button @click="users.push({Username:'', PIN:'', Name:'', Email:'', Phone:'', WH_Origin:'', Role:'USER', Active:'TRUE'})" class="text-xs bg-slate-800 text-white px-3 py-1.5 rounded-lg">+ Add User</button>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="w-full text-xs text-left">
+        <thead class="bg-slate-100"><tr><th class="p-2">Username</th><th class="p-2">PIN</th><th class="p-2">Name</th><th class="p-2">Email</th><th class="p-2">Phone</th><th class="p-2">WH Origin</th><th class="p-2">Role</th><th class="p-2">Active</th><th></th></tr></thead>
+        <tbody class="divide-y">
+          <template x-for="(u, idx) in users" :key="idx">
+            <tr>
+              <td class="p-1.5"><input x-model="u.Username" class="border p-1 rounded w-24"></td>
+              <td class="p-1.5"><input x-model="u.PIN" class="border p-1 rounded w-16"></td>
+              <td class="p-1.5"><input x-model="u.Name" class="border p-1 rounded w-28"></td>
+              <td class="p-1.5"><input x-model="u.Email" class="border p-1 rounded w-36"></td>
+              <td class="p-1.5"><input x-model="u.Phone" class="border p-1 rounded w-28"></td>
+              <td class="p-1.5"><input x-model="u.WH_Origin" placeholder="WH Origin" class="border p-1 rounded w-32"></td>
+              <td class="p-1.5"><select x-model="u.Role" class="border p-1 rounded"><option>ADMIN</option><option>USER</option></select></td>
+              <td class="p-1.5"><select x-model="u.Active" class="border p-1 rounded"><option>TRUE</option><option>FALSE</option></select></td>
+              <td class="p-1.5"><button @click="users.splice(idx,1)" class="text-red-600">✕</button></td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div x-show="isAdmin" class="flex justify-end">
+    <button @click="saveAllSettings()" :disabled="busy.saveSettings" class="bg-blue-700 hover:bg-blue-800 disabled:opacity-60 text-white font-semibold px-6 py-2.5 rounded-lg text-sm inline-flex items-center gap-2">
+      <span x-show="busy.saveSettings" class="btn-spinner"></span>
+      <span x-text="busy.saveSettings ? 'Saving...' : 'Save Configuration'"></span>
+    </button>
+  </div>
+</div>
